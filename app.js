@@ -343,23 +343,13 @@
       return /питан/i.test(lesson.title || "");
     });
     if (!nutritionLesson) return null;
-    if (document.body.getAttribute("data-page") === "dashboard") {
-      return "./index.html?lesson=" + encodeURIComponent(nutritionLesson.lesson_id);
-    }
-    return "./lesson.html?id=" + encodeURIComponent(nutritionLesson.lesson_id);
+    return "./index.html#lesson=" + encodeURIComponent(nutritionLesson.lesson_id);
   }
 
-  function getCurrentLessonIdFromQuery() {
-    var params = new URLSearchParams(window.location.search);
-    return params.get("lesson") || params.get("id") || "";
-  }
-
-  function makeLessonUrl(id) {
-    var url = new URL(window.location.href);
-    url.searchParams.delete("id");
-    if (id) url.searchParams.set("lesson", id);
-    else url.searchParams.delete("lesson");
-    return url.pathname + url.search + url.hash;
+  function getCurrentLessonIdFromHash() {
+    var rawHash = String(window.location.hash || "");
+    var match = rawHash.match(/^#lesson=([^&]+)/);
+    return match && match[1] ? decodeURIComponent(match[1]) : "";
   }
 
   function isDashboardPage() {
@@ -435,7 +425,7 @@
       var locked = !accessible;
 
       return [
-        '<article class="lesson-card' + (locked ? ' locked' : '') + '">',
+        '<article class="lesson-card' + (locked ? ' locked' : '') + '" data-lesson-id="' + escapeAttr(lesson.lesson_id) + '">',
         '<div class="lesson-preview">',
         (getPreviewSrc(lesson) ? '<img src="' + escapeAttr(getPreviewSrc(lesson)) + '" alt="Превью урока" loading="lazy" data-lesson-id="' + escapeAttr(lesson.lesson_id) + '">' : ''),
         '</div>',
@@ -452,7 +442,7 @@
         '<div class="lesson-actions">',
         (locked
           ? '<button class="btn btn-open" type="button" disabled>Открыть</button>'
-          : '<a class="btn btn-open" data-lesson-link="1" href="./index.html?lesson=' + encodeURIComponent(lesson.lesson_id) + '">Открыть</a>'),
+          : '<button class="btn btn-open" type="button" data-lesson-id="' + escapeAttr(lesson.lesson_id) + '">Открыть</button>'),
         '</div>',
         '</div>',
         '</article>'
@@ -793,7 +783,8 @@
     if (lessonView) lessonView.hidden = false;
   }
 
-  async function openInlineLesson(lessons, lessonId, useReplace) {
+  async function openInlineLesson(lessons, lessonId, options) {
+    options = options || {};
     var lessonView = document.getElementById("lessonView");
     if (!lessonView) return;
 
@@ -805,10 +796,11 @@
       stateBox.textContent = "Загрузка урока...";
     }
 
-    if (useReplace) {
-      history.replaceState({ lesson: lessonId || "" }, "", makeLessonUrl(lessonId || ""));
-    } else {
-      history.pushState({ lesson: lessonId || "" }, "", makeLessonUrl(lessonId || ""));
+    if (options.updateHash !== false) {
+      var nextHash = "#lesson=" + encodeURIComponent(lessonId || "");
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
     }
 
     var lesson = lessons.find(function (l) { return l.lesson_id === lessonId; });
@@ -818,19 +810,24 @@
         setTimeout(async function () {
           await renderDashboard(lessons, DASHBOARD_CONFIG || getConfig());
           showDashboardView();
-          history.replaceState({ lesson: "" }, "", makeLessonUrl(""));
+          window.location.hash = "";
         }, 250);
       }
     });
   }
 
   async function syncDashboardRoute(lessons) {
-    var lessonId = getCurrentLessonIdFromQuery();
+    var lessonId = getCurrentLessonIdFromHash();
     if (lessonId) {
-      await openInlineLesson(lessons, lessonId, true);
+      await openInlineLesson(lessons, lessonId, { updateHash: false });
     } else {
       showDashboardView();
     }
+  }
+
+  function openLessonById(lessonId) {
+    if (!lessonId || !LAST_LESSONS.length) return;
+    void openInlineLesson(LAST_LESSONS, lessonId);
   }
 
   function escapeHtml(value) {
@@ -898,10 +895,12 @@
         if (lessonBackBtn) {
           lessonBackBtn.addEventListener("click", function (e) {
             e.preventDefault();
-            history.pushState({ lesson: "" }, "", makeLessonUrl(""));
-            showDashboardView();
+            window.location.hash = "";
           });
         }
+        window.addEventListener("hashchange", function () {
+          void syncDashboardRoute(lessons);
+        });
         window.addEventListener("popstate", function () {
           void syncDashboardRoute(lessons);
         });
@@ -920,16 +919,11 @@
 // Делает всю карточку урока кликабельной
 document.addEventListener("click", function (e) {
   if (isDashboardPage()) {
-    var lessonLink = e.target.closest("a[data-lesson-link='1']");
-    if (lessonLink) {
-      var href = lessonLink.getAttribute("href") || "";
-      var parsed = new URL(href, window.location.origin);
-      var lessonId = parsed.searchParams.get("lesson");
-      if (lessonId && LAST_LESSONS.length) {
-        e.preventDefault();
-        void openInlineLesson(LAST_LESSONS, lessonId, false);
-        return;
-      }
+    var openBtn = e.target.closest(".btn-open[data-lesson-id]");
+    if (openBtn) {
+      e.preventDefault();
+      openLessonById(openBtn.getAttribute("data-lesson-id") || "");
+      return;
     }
   }
 
@@ -939,9 +933,10 @@ document.addEventListener("click", function (e) {
   // если нажали на кнопку — пусть работает как раньше
   if (e.target.closest(".btn")) return;
 
-  var button = card.querySelector(".btn");
-  if (button) {
-    button.click();
+  var lessonId = card.getAttribute("data-lesson-id") || "";
+  if (lessonId) {
+    e.preventDefault();
+    openLessonById(lessonId);
   }
 
 });
