@@ -9,6 +9,7 @@
   var APP_PROFILE = null;
   var NUTRITION = null;
   var LAST_LESSONS = [];
+  var DASHBOARD_CONFIG = null;
   var STORAGE_DEBUG = {
     telegramDetected: false,
     cloudAvailable: false,
@@ -342,7 +343,27 @@
       return /питан/i.test(lesson.title || "");
     });
     if (!nutritionLesson) return null;
+    if (document.body.getAttribute("data-page") === "dashboard") {
+      return "./index.html?lesson=" + encodeURIComponent(nutritionLesson.lesson_id);
+    }
     return "./lesson.html?id=" + encodeURIComponent(nutritionLesson.lesson_id);
+  }
+
+  function getCurrentLessonIdFromQuery() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get("lesson") || params.get("id") || "";
+  }
+
+  function makeLessonUrl(id) {
+    var url = new URL(window.location.href);
+    url.searchParams.delete("id");
+    if (id) url.searchParams.set("lesson", id);
+    else url.searchParams.delete("lesson");
+    return url.pathname + url.search + url.hash;
+  }
+
+  function isDashboardPage() {
+    return document.body.getAttribute("data-page") === "dashboard";
   }
 
   async function renderNutritionCard() {
@@ -431,7 +452,7 @@
         '<div class="lesson-actions">',
         (locked
           ? '<button class="btn btn-open" type="button" disabled>Открыть</button>'
-          : '<a class="btn btn-open" href="./lesson.html?id=' + encodeURIComponent(lesson.lesson_id) + '">Открыть</a>'),
+          : '<a class="btn btn-open" data-lesson-link="1" href="./index.html?lesson=' + encodeURIComponent(lesson.lesson_id) + '">Открыть</a>'),
         '</div>',
         '</div>',
         '</article>'
@@ -464,6 +485,25 @@
     }
 
     await renderProgress(lessons);
+  }
+
+  function getLessonDom(root) {
+    return {
+      stateBox: root.querySelector("#lessonState"),
+      main: root.querySelector("#lessonMain"),
+      day: root.querySelector("#lessonDay"),
+      title: root.querySelector("#lessonTitle"),
+      subtitle: root.querySelector("#lessonSubtitle"),
+      nutritionHost: root.querySelector("#lessonNutritionHost"),
+      content: root.querySelector("#lessonContent"),
+      videoWrap: root.querySelector("#videoWrap"),
+      frame: root.querySelector("#videoFrame"),
+      videoLinkCard: root.querySelector("#videoLinkCard"),
+      videoLinkButton: root.querySelector("#videoLinkButton"),
+      attachmentsWrap: root.querySelector("#attachmentsWrap"),
+      attachmentsList: root.querySelector("#attachmentsList"),
+      completeBtn: root.querySelector("#completeBtn")
+    };
   }
 
   async function renderProgress(lessons) {
@@ -620,31 +660,25 @@
   }
   // ====================================
 
-  async function renderLesson(lessons) {
-    var stateBox = document.getElementById("lessonState");
-    var main = document.getElementById("lessonMain");
-    var id = new URLSearchParams(window.location.search).get("id");
+  async function renderLessonView(lesson, lessons, options) {
+    var viewRoot = options.root || document;
+    var dom = getLessonDom(viewRoot);
+    var stateBox = dom.stateBox;
+    var main = dom.main;
+    var completeBtn = dom.completeBtn;
+    var completed = await loadCompleted();
+    var accessModel = getAccessibilityModel(lessons, completed);
 
-    if (!id) {
-      stateBox.classList.remove("skeleton");
-      stateBox.textContent = "ID урока не найден. Откройте урок из списка.";
-      return;
-    }
-
-    var lesson = lessons.find(function (l) {
-      return l.lesson_id === id;
-    });
+    stateBox.classList.remove("skeleton");
+    stateBox.hidden = false;
+    main.hidden = true;
 
     if (!lesson) {
-      stateBox.classList.remove("skeleton");
       stateBox.textContent = "Урок не найден для выбранного курса.";
       return;
     }
 
-    var completed = await loadCompleted();
-    var accessModel = getAccessibilityModel(lessons, completed);
     if (!accessModel.map[lesson.lesson_id]) {
-      stateBox.classList.remove("skeleton");
       stateBox.textContent = "Этот урок пока недоступен.";
       return;
     }
@@ -652,58 +686,44 @@
     stateBox.hidden = true;
     main.hidden = false;
 
-    document.getElementById("lessonDay").textContent = "День " + (lesson.day_number || "-");
-    document.getElementById("lessonTitle").textContent = lesson.title;
-    document.getElementById("lessonSubtitle").textContent = lesson.subtitle || "";
+    dom.day.textContent = "День " + (lesson.day_number || "-");
+    dom.title.textContent = lesson.title;
+    dom.subtitle.textContent = lesson.subtitle || "";
 
-    var lessonNutritionHost = document.getElementById("lessonNutritionHost");
-    if (lessonNutritionHost) {
-      lessonNutritionHost.innerHTML = "";
+    if (dom.nutritionHost) {
+      dom.nutritionHost.innerHTML = "";
     }
 
-    var content = document.getElementById("lessonContent");
     if (lesson.content_html) {
-      content.innerHTML = lesson.content_html;
+      dom.content.innerHTML = lesson.content_html;
     } else {
-      content.textContent = lesson.content_text || "Содержимое урока пока пустое.";
+      dom.content.textContent = lesson.content_text || "Содержимое урока пока пустое.";
     }
 
     var videoModel = getVideoRenderModel(lesson.video_url);
-    var videoWrap = document.getElementById("videoWrap");
-    var frame = document.getElementById("videoFrame");
-    var videoLinkCard = document.getElementById("videoLinkCard");
-    var videoLinkButton = document.getElementById("videoLinkButton");
+    if (videoModel.mode === "embed") {
+      dom.frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+      dom.frame.setAttribute("allowfullscreen", "true");
+      dom.frame.setAttribute("playsinline", "true");
+      dom.frame.src = videoModel.url;
+      dom.videoWrap.hidden = false;
+      dom.videoLinkButton.href = videoModel.url;
+      dom.videoLinkCard.hidden = false;
+    } else if (videoModel.mode === "link") {
+      dom.videoWrap.hidden = true;
+      dom.frame.removeAttribute("src");
+      dom.videoLinkButton.href = videoModel.url;
+      dom.videoLinkCard.hidden = false;
+    } else {
+      dom.videoWrap.hidden = true;
+      dom.videoLinkCard.hidden = true;
+      dom.frame.removeAttribute("src");
+    }
 
-  if (videoModel.mode === "embed") {
-  // Разрешения для fullscreen / PiP (особенно важно для iOS WebView)
-  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-  frame.setAttribute("allowfullscreen", "true");
-  frame.setAttribute("playsinline", "true");
-
-  frame.src = videoModel.url;
-  videoWrap.hidden = false;
-
-  // Дублируем ссылку “Открыть” как запасной вариант (полезно для iOS/Drive)
-  videoLinkButton.href = videoModel.url;
-  videoLinkCard.hidden = false;
-} else if (videoModel.mode === "link") {
-  videoLinkButton.href = videoModel.url;
-  videoLinkCard.hidden = false;
-} else {
-  // Ничего не показываем
-  videoWrap.hidden = true;
-  videoLinkCard.hidden = true;
-  frame.removeAttribute("src");
-}
-
-    // ===== Materials rendering (fixed) =====
-    var attachmentsWrap = document.getElementById("attachmentsWrap");
-    var attachmentsList = document.getElementById("attachmentsList");
     var files = parseAttachments(lesson.attachments);
-
     if (files.length) {
-      attachmentsWrap.hidden = false;
-      attachmentsList.innerHTML = files.map(function (f) {
+      dom.attachmentsWrap.hidden = false;
+      dom.attachmentsList.innerHTML = files.map(function (f) {
         var tag = getFileTag(f);
         return (
           '<li class="attach-item">' +
@@ -715,25 +735,102 @@
         );
       }).join("");
     } else {
-      attachmentsWrap.hidden = true;
-      attachmentsList.innerHTML = "";
+      dom.attachmentsWrap.hidden = true;
+      dom.attachmentsList.innerHTML = "";
     }
-    // ======================================
 
-    var completeBtn = document.getElementById("completeBtn");
     if (completed.includes(lesson.lesson_id)) {
       completeBtn.textContent = "Пройдено ✓";
       completeBtn.disabled = true;
+    } else {
+      completeBtn.textContent = "Отметить как пройдено";
+      completeBtn.disabled = false;
     }
 
-    completeBtn.addEventListener("click", async function () {
+    completeBtn.onclick = async function () {
       await markCompleted(lesson.lesson_id);
       completeBtn.textContent = "Пройдено ✓";
       completeBtn.disabled = true;
-      setTimeout(function () {
-        window.location.href = "./index.html";
-      }, 250);
+      if (typeof options.onCompleted === "function") {
+        options.onCompleted(lesson);
+      }
+    };
+  }
+
+  async function renderLesson(lessons) {
+    var id = new URLSearchParams(window.location.search).get("id");
+    var dom = getLessonDom(document);
+    if (!id) {
+      dom.stateBox.classList.remove("skeleton");
+      dom.stateBox.textContent = "ID урока не найден. Откройте урок из списка.";
+      return;
+    }
+
+    var lesson = lessons.find(function (l) {
+      return l.lesson_id === id;
     });
+    await renderLessonView(lesson, lessons, {
+      root: document,
+      onCompleted: function () {
+        setTimeout(function () {
+          window.location.href = "./index.html";
+        }, 250);
+      }
+    });
+  }
+
+  function showDashboardView() {
+    var dashboardMain = document.getElementById("dashboardMain");
+    var lessonView = document.getElementById("lessonView");
+    if (dashboardMain) dashboardMain.hidden = false;
+    if (lessonView) lessonView.hidden = true;
+  }
+
+  function showLessonView() {
+    var dashboardMain = document.getElementById("dashboardMain");
+    var lessonView = document.getElementById("lessonView");
+    if (dashboardMain) dashboardMain.hidden = true;
+    if (lessonView) lessonView.hidden = false;
+  }
+
+  async function openInlineLesson(lessons, lessonId, useReplace) {
+    var lessonView = document.getElementById("lessonView");
+    if (!lessonView) return;
+
+    showLessonView();
+    var stateBox = lessonView.querySelector("#lessonState");
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.add("skeleton");
+      stateBox.textContent = "Загрузка урока...";
+    }
+
+    if (useReplace) {
+      history.replaceState({ lesson: lessonId || "" }, "", makeLessonUrl(lessonId || ""));
+    } else {
+      history.pushState({ lesson: lessonId || "" }, "", makeLessonUrl(lessonId || ""));
+    }
+
+    var lesson = lessons.find(function (l) { return l.lesson_id === lessonId; });
+    await renderLessonView(lesson, lessons, {
+      root: lessonView,
+      onCompleted: function () {
+        setTimeout(async function () {
+          await renderDashboard(lessons, DASHBOARD_CONFIG || getConfig());
+          showDashboardView();
+          history.replaceState({ lesson: "" }, "", makeLessonUrl(""));
+        }, 250);
+      }
+    });
+  }
+
+  async function syncDashboardRoute(lessons) {
+    var lessonId = getCurrentLessonIdFromQuery();
+    if (lessonId) {
+      await openInlineLesson(lessons, lessonId, true);
+    } else {
+      showDashboardView();
+    }
   }
 
   function escapeHtml(value) {
@@ -769,6 +866,7 @@
 
   async function init() {
     var config = getConfig();
+    DASHBOARD_CONFIG = config;
     applyTheme(config);
     initTelegramViewport();
     await initStorage();
@@ -793,7 +891,21 @@
     try {
       var lessons = await fetchLessons(config);
       LAST_LESSONS = lessons.slice();
-      if (page === "dashboard") await renderDashboard(lessons, config);
+      if (page === "dashboard") {
+        await renderDashboard(lessons, config);
+        await syncDashboardRoute(lessons);
+        var lessonBackBtn = document.getElementById("lessonBackBtn");
+        if (lessonBackBtn) {
+          lessonBackBtn.addEventListener("click", function (e) {
+            e.preventDefault();
+            history.pushState({ lesson: "" }, "", makeLessonUrl(""));
+            showDashboardView();
+          });
+        }
+        window.addEventListener("popstate", function () {
+          void syncDashboardRoute(lessons);
+        });
+      }
       if (page === "lesson") await renderLesson(lessons);
     } catch (error) {
       if (page === "dashboard") {
@@ -807,6 +919,19 @@
   }
 // Делает всю карточку урока кликабельной
 document.addEventListener("click", function (e) {
+  if (isDashboardPage()) {
+    var lessonLink = e.target.closest("a[data-lesson-link='1']");
+    if (lessonLink) {
+      var href = lessonLink.getAttribute("href") || "";
+      var parsed = new URL(href, window.location.origin);
+      var lessonId = parsed.searchParams.get("lesson");
+      if (lessonId && LAST_LESSONS.length) {
+        e.preventDefault();
+        void openInlineLesson(LAST_LESSONS, lessonId, false);
+        return;
+      }
+    }
+  }
 
   var card = e.target.closest(".lesson-card");
   if (!card) return;
