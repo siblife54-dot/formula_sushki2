@@ -10,32 +10,67 @@
 <body data-page="dashboard">
   <div class="header-brand" id="brandName">Бренд</div>
 
-  <section class="card profile-card">
-    <div class="avatar" id="avatar">СТ</div>
-    <div class="profile-meta">
-      <h1 id="studentName">Студент</h1>
-      <p>Премиум-доступ открыт</p>
-      <p id="profileNutritionHint" class="profile-nutrition"></p>
-    </div>
+  <main id="dashboardMain">
+    <section class="card profile-card">
+      <div class="avatar" id="avatar">СТ</div>
+      <div class="profile-meta">
+        <h1 id="studentName">Студент</h1>
+        <p>Премиум-доступ открыт</p>
+        <p id="profileNutritionHint" class="profile-nutrition"></p>
+      </div>
+    </section>
+
+    <h2 class="section-title">Ваш прогресс</h2>
+    <section class="card progress-wrap">
+      <div class="progress-top">
+        <span id="progressText">Пройдено: 0 из 0</span>
+        <strong id="progressPct">0%</strong>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </section>
+
+    <h2 class="section-title">Питание</h2>
+    <section id="nutritionCardHost"></section>
+
+    <h2 class="section-title">Уроки</h2>
+    <section id="lessonsContainer" class="lessons-list" aria-live="polite"></section>
+    <div id="stateBox" class="state" hidden></div>
+  </main>
+
+  <section id="lessonView" hidden>
+    <a href="./index.html" class="top-back" id="lessonBackBtn">← Назад в кабинет</a>
+    <div id="lessonState" class="state skeleton">Загрузка урока...</div>
+
+    <main id="lessonMain" hidden>
+      <p id="lessonDay" class="badge">День</p>
+      <h1 id="lessonTitle">Название урока</h1>
+      <p id="lessonSubtitle" class="lesson-subtitle"></p>
+      <div id="lessonNutritionHost"></div>
+
+      <div class="video-wrap" id="videoWrap" hidden>
+        <iframe id="videoFrame" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe>
+      </div>
+
+      <section class="video-link-card" id="videoLinkCard" hidden>
+        <strong>Видео</strong>
+        <p>Откроется в браузере</p>
+        <a id="videoLinkButton" class="btn" target="_blank" rel="noopener noreferrer">Открыть</a>
+      </section>
+
+      <section class="content-card" id="lessonContent"></section>
+
+      <section class="attachments lesson-attachments" id="attachmentsWrap" hidden>
+        <strong>Материалы</strong>
+        <ul id="attachmentsList"></ul>
+      </section>
+
+      <div class="row-actions" style="margin-top: 16px;">
+        <button id="completeBtn" class="btn btn-primary" type="button">Отметить как пройдено</button>
+      </div>
+    </main>
   </section>
-
-  <h2 class="section-title">Ваш прогресс</h2>
-  <section class="card progress-wrap">
-    <div class="progress-top">
-      <span id="progressText">Пройдено: 0 из 0</span>
-      <strong id="progressPct">0%</strong>
-    </div>
-    <div class="progress-bar">
-      <div class="progress-fill" id="progressFill"></div>
-    </div>
-  </section>
-
-  <h2 class="section-title">Питание</h2>
-  <section id="nutritionCardHost"></section>
-
-  <h2 class="section-title">Уроки</h2>
-  <section id="lessonsContainer" class="lessons-list" aria-live="polite"></section>
-  <div id="stateBox" class="state" hidden></div>
 
   <script src="./config.js"></script>
   <script src="./csv.js"></script>
